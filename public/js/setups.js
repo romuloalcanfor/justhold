@@ -76,7 +76,7 @@ export function makeCtx(bars) {
 // do dia i: devolve { to: 1 } para ficar comprado, { to: 0 } para ficar de fora (e, se a ordem
 // sair num preço que não é o fechamento, { to, price }), ou nada para manter. `st.pos` é a
 // posição atual; a estratégia pode guardar mais coisas em `st`.
-// As três originais também têm `decide(pos, fechamento, médias)`, usado pelo bot.
+// As que o bot segue também têm `decide(pos, fechamento, médias)`.
 const above = (a, b) => (a > b ? 1 : 0);
 const ready = (...v) => v.every(n => n !== undefined);
 
@@ -91,6 +91,19 @@ const twoMas = (a, b) => ({
   step(x, i, st) {
     const ma = x.sma(a)[i], mb = x.sma(b)[i];
     return ready(ma, mb) ? { to: this.decide(st.pos, x.c[i], { [a]: ma, [b]: mb }) } : undefined;
+  },
+});
+
+// Média de n com filtro na compra: só compra acima da média se ela estiver subindo (contra `k`
+// dias antes) ou se o preço também estiver acima da média de `slow`. A venda é a de sempre:
+// fechou abaixo da média de n. Corta parte das compras falsas em tendência de baixa.
+const filteredMa = (n, slow, k = 5) => ({
+  group: 'medias', warmup: slow,
+  // m: { [n], [slow], rising } (rising: a média de n está acima do valor de k dias antes)
+  decide: (pos, c, m) => (pos ? above(c, m[n]) : (c > m[n] && (m.rising || c > m[slow]) ? 1 : 0)),
+  step(x, i, st) {
+    const a = x.sma(n), ma = a[i], prev = a[i - k], mb = x.sma(slow)[i];
+    return ready(ma, prev, mb) ? { to: this.decide(st.pos, x.c[i], { [n]: ma, [slow]: mb, rising: ma > prev }) } : undefined;
   },
 });
 
@@ -159,6 +172,7 @@ export const SETUPS = {
   hold: { group: 'simples', warmup: 0, decide: () => 1, step: () => ({ to: 1 }) },
   so50: { ...crossMa('sma', 50), decide: (pos, c, m) => above(c, m[50]) },
   m50_110: twoMas(50, 110),
+  f50: filteredMa(50, 110),
   so20: crossMa('sma', 20),
   so100: crossMa('sma', 100),
   so120: crossMa('sma', 120),

@@ -86,7 +86,7 @@
 
 <main class="bot">
   <h1>O que o bot faria hoje</h1>
-  <p class="sub">Todo dia, às 21h, ele aplica dois setups no Bitcoin e anota o que faria, sem dinheiro de verdade. É o teste antes de arriscar.</p>
+  <p class="sub">Todo dia, às 21h, ele aplica três setups no Bitcoin e anota o que faria, sem dinheiro de verdade. É o teste antes de arriscar.</p>
   <div id="root"><p class="gate">Carregando…</p></div>
   <p class="foot">Simulação para estudo, com taxa de 0,1% por operação. Os avisos de mercado só informam: quem decide são as médias. Não é recomendação de investimento.</p>
 </main>
@@ -155,7 +155,7 @@
     const alerts = ctx.alerts ?? [];
 
     root.replaceChildren(...[
-      h('div', { class: 'verdicts' }, ['so50', 'm50_110'].filter(id => byId[id]).map(id => verdict(byId[id], L, d, holdRet))),
+      h('div', { class: 'verdicts' }, ['so50', 'm50_110', 'f50'].filter(id => byId[id]).map(id => verdict(byId[id], L, d, holdSince(byId[id], d, holdRet)))),
       alerts.length ? [h('h2', {}, 'Fique de olho'), h('ul', { class: 'alerts' }, alerts.map(a => h('li', { class: a.level }, a.text)))] : null,
       h('p', { class: 'updated' }, `Fechamento de ${dayBR(L.day)} · atualizado em ${updated}`, btn),
 
@@ -180,6 +180,12 @@
     let why;
     if (s.id === 'so50') {
       why = `O Bitcoin fechou em ${p(c)}, ${c > m50 ? 'acima' : 'abaixo'} da média de 50 dias (${p(m50)}).`;
+    } else if (s.id === 'f50') {
+      // a média de 50 de 5 fechamentos atrás diz se ela está subindo
+      const before = d.days[5]?.sma50, rising = before != null && m50 > before;
+      if (c < m50) why = `Fechou abaixo da média de 50 dias (${p(m50)}).${s.pos ? '' : ' Só compra quando fechar acima dela.'}`;
+      else if (s.pos) why = `Fechou acima da média de 50 dias (${p(m50)}).`;
+      else why = `Fechou acima da média de 50 dias (${p(m50)}), mas ela está ${rising ? 'subindo' : 'caindo'} e o preço está ${c > m110 ? 'acima' : 'abaixo'} da de 110 (${p(m110)}).`;
     } else {
       const both = `(50 dias: ${p(m50)} · 110 dias: ${p(m110)})`;
       if (c > m50 && c > m110) why = `Fechou acima das duas médias ${both}.`;
@@ -196,7 +202,13 @@
         holdRet != null ? [' · só segurar ', h('span', { class: tone(holdRet) }, signed(holdRet))] : null));
   }
 
-  const ORDER = ['so50', 'm50_110', 'hold'];
+  // "Só segurar" desde o dia em que esta carteira começou (elas não começaram todas juntas).
+  function holdSince(s, d, fallback) {
+    const start = d.days.find(x => x.day === s.started_on)?.close;
+    return start ? d.latest.close / start - 1 : fallback;
+  }
+
+  const ORDER = ['so50', 'm50_110', 'f50', 'hold'];
   const order = (a, b) => ORDER.indexOf(a.id) - ORDER.indexOf(b.id);
 
   function strategyCard(s, d) {
@@ -265,10 +277,10 @@
     if (!days.length) return h('p', { class: 'empty' }, 'Sem dias registrados.');
     const cell = e => e ? h('td', { class: e.pos ? 'up' : '' }, nf(e.value, 2)) : h('td', {}, '—');
     return h('div', { class: 'table-wrap' }, h('table', {},
-      h('thead', {}, h('tr', {}, ['Dia', 'BTC', 'Média 50', 'Média 110', 'Só 50', '50 + 110', 'Segurar'].map(t => h('th', {}, t)))),
+      h('thead', {}, h('tr', {}, ['Dia', 'BTC', 'Média 50', 'Média 110', 'Só 50', '50 + 110', '50 com filtro', 'Segurar'].map(t => h('th', {}, t)))),
       h('tbody', {}, days.map(d => h('tr', {},
         h('td', {}, dayBR(d.day)), h('td', {}, nf(d.close, 2)), h('td', {}, nf(d.sma50, 2)), h('td', {}, nf(d.sma110, 2)),
-        cell(d.equity.so50), cell(d.equity.m50_110), cell(d.equity.hold))))));
+        cell(d.equity.so50), cell(d.equity.m50_110), cell(d.equity.f50), cell(d.equity.hold))))));
   }
 
   load();

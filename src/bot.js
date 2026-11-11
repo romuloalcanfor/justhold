@@ -16,6 +16,7 @@ const KLINES = ['https://data-api.binance.vision/api/v3', 'https://api.binance.c
 export const STRATEGIES = {
   so50: { name: 'Média de 50', rule: 'Compra no fechamento acima da média de 50; vende no fechamento abaixo.' },
   m50_110: { name: 'Médias 50 + 110', rule: 'Compra quando fecha acima das duas; só vende quando fecha abaixo das duas.' },
+  f50: { name: 'Média de 50 com filtro', rule: 'Compra no fechamento acima da média de 50, mas só se ela estiver subindo ou o preço estiver acima da média de 110; vende no fechamento abaixo da média de 50.' },
   hold: { name: 'Só segurar', rule: 'Comprou no primeiro dia e não vende.' },
 };
 const decide = (id, ...args) => SETUPS[id].decide(...args);
@@ -25,7 +26,7 @@ export async function runBot(env, now = Date.now()) {
   const bars = await fetchClosedDailyBars(now);
   const sma50 = sma(bars.map(b => b.c), 50);
   const sma110 = sma(bars.map(b => b.c), 110);
-  const ma = i => ({ 50: sma50[i], 110: sma110[i] });
+  const ma = i => ({ 50: sma50[i], 110: sma110[i], rising: sma50[i] > sma50[i - 5] });
   const last = bars.length - 1;
   const today = bars[last];
 
@@ -116,6 +117,7 @@ function trade(s, side, bar, reason) {
 function reasonFor(id, side) {
   if (id === 'so50') return side === 'buy' ? 'fechou acima da média de 50' : 'fechou abaixo da média de 50';
   if (id === 'm50_110') return side === 'buy' ? 'fechou acima das médias de 50 e 110' : 'fechou abaixo das médias de 50 e 110';
+  if (id === 'f50') return side === 'buy' ? 'fechou acima da média de 50, com ela subindo ou o preço acima da de 110' : 'fechou abaixo da média de 50';
   return side;
 }
 
@@ -262,7 +264,7 @@ function buildAlerts({ state, signalChanges, context, now }) {
     const both = poly ? ` (Kalshi ${pct(fed.probs.alta)} · Polymarket ${pct(poly.probs.alta)})` : ` (Kalshi)`;
     if (fed.probs.alta >= 0.5) {
       alerts.push({ level: 'alerta', text: `O mercado espera ALTA de juros na reunião do Fed de ${dayBR(fed.meeting)}: ${pct(fed.probs.alta)} de chance${both}. Juros mais altos costumam pesar em ativos de risco como o BTC.` });
-      if (state.so50?.pos || state.m50_110?.pos) {
+      if (state.so50?.pos || state.m50_110?.pos || state.f50?.pos) {
         alerts.push({ level: 'alerta', text: 'Uma regra está comprada com alta de juros no horizonte. A média decide, mas vale você olhar.' });
       }
     } else if (fed.probs.corte >= 0.5) {
@@ -286,6 +288,7 @@ function buildMessage({ state, today, context }) {
     `BTC ${usd(today.c)}`,
     `Média 50: ${posText('so50')}`,
     `50 + 110: ${posText('m50_110')}`,
+    `50 com filtro: ${posText('f50')}`,
   ];
   const fed = context.kalshi;
   if (fed) {
